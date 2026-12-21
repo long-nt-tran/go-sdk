@@ -127,6 +127,13 @@ type ServerOptions struct {
 	KeepAliveFailureThreshold int
 	// Function called when a client session subscribes to a resource.
 	SubscribeHandler func(context.Context, *SubscribeRequest) error
+	// SubscribeTasksHandler is called when a subscriptions/listen request
+	// names task IDs. It returns the task IDs that the server accepts. The
+	// server acknowledges those IDs, then calls ready if it is not nil, and
+	// keeps the stream open until ctx ends. Send task status with
+	// [ServerSession.NotifyTaskStatus] after ready. Without the handler, the
+	// server accepts no task IDs.
+	SubscribeTasksHandler func(ctx context.Context, sub *TaskSubscription) (accepted []string, ready func(), err error)
 	// Function called when a client session unsubscribes from a resource.
 	UnsubscribeHandler func(context.Context, *UnsubscribeRequest) error
 
@@ -1432,6 +1439,21 @@ func (s *Server) subscriptionsListen(ctx context.Context, req *SubscriptionsList
 		}, requestID)
 	}
 
+	var tasksReady func()
+	if len(req.Params.Notifications.TaskIDs) > 0 && s.opts.SubscribeTasksHandler != nil {
+		accepted, ready, err := s.opts.SubscribeTasksHandler(ctx, &TaskSubscription{
+			Session:  req.Session,
+			ListenID: requestID,
+			TaskIDs:  slices.Clone(req.Params.Notifications.TaskIDs),
+			Meta:     req.Params.Meta,
+		})
+		if err != nil {
+			return nil, err
+		}
+		allowed.TaskIDs = accepted
+		tasksReady = ready
+	}
+
 	ackParams := &SubscriptionsAcknowledgedParams{
 		Notifications: allowed,
 		Meta:          Meta{MetaKeySubscriptionID: requestID.Raw()},
@@ -1439,9 +1461,14 @@ func (s *Server) subscriptionsListen(ctx context.Context, req *SubscriptionsList
 	if err := req.Session.notifySubscriptionAcked(ctx, ackParams); err != nil {
 		return nil, fmt.Errorf("sending subscriptions/acknowledged: %w", err)
 	}
+	// The acknowledgement must be the first message on the stream, so task
+	// status is sent only after it.
+	if tasksReady != nil {
+		tasksReady()
+	}
 
 	// If there are any active subscriptions, we block until the context is cancelled. Otherwise, we return immediately.
-	if len(allowed.ResourceSubscriptions) > 0 || allowed.ToolsListChanged || allowed.PromptsListChanged || allowed.ResourcesListChanged {
+	if len(allowed.ResourceSubscriptions) > 0 || len(allowed.TaskIDs) > 0 || allowed.ToolsListChanged || allowed.PromptsListChanged || allowed.ResourcesListChanged {
 		<-ctx.Done()
 	}
 	return &SubscriptionsListenResult{

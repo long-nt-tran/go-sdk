@@ -2164,6 +2164,9 @@ type NotificationSubscriptions struct {
 	// wants "notifications/resources/updated". Replaces the legacy
 	// resources/subscribe RPC.
 	ResourceSubscriptions []string `json:"resourceSubscriptions,omitempty"`
+	// TaskIDs enumerates the task IDs for which the client wants
+	// "notifications/tasks" (tasks extension, SEP-2663).
+	TaskIDs []string `json:"taskIds,omitempty"`
 }
 
 // SubscriptionsListenParams are the parameters for the

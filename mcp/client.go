@@ -180,6 +180,9 @@ type ClientOptions struct {
 	PromptListChangedHandler   func(context.Context, *PromptListChangedRequest)
 	ResourceListChangedHandler func(context.Context, *ResourceListChangedRequest)
 	ResourceUpdatedHandler     func(context.Context, *ResourceUpdatedNotificationRequest)
+	// TaskStatusHandler handles "notifications/tasks" on a
+	// subscriptions/listen stream (tasks extension, SEP-2663).
+	TaskStatusHandler func(context.Context, *TaskStatusNotificationRequest)
 	// LoggingMessageHandler handles incoming notifications/message
 	// notifications from the server.
 	//
@@ -1079,6 +1082,7 @@ var clientMethodInfos = map[string]methodInfo{
 	notificationProgress:            newClientMethodInfo(clientSessionMethod((*ClientSession).callProgressNotificationHandler), notification),
 	notificationElicitationComplete: newClientMethodInfo(clientMethod((*Client).callElicitationCompleteHandler), notification),
 	notificationSubscriptionsAck:    newClientMethodInfo(clientMethod((*Client).callSubscriptionsAckHandler), notification|missingParamsOK),
+	notificationTasks:               newClientMethodInfo(clientMethod((*Client).callTaskStatusHandler), notification),
 }
 
 // clientMethodInfosLegacyParams is clientMethodInfos with the pre-1.9 params
